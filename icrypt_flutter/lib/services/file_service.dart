@@ -22,6 +22,8 @@ class FileService {
   ];
   static const List<int> _jpegSignature = [0xFF, 0xD8, 0xFF];
   static const List<String> allowedExtensions = ['png', 'jpg', 'jpeg'];
+  /// Maximum file size (browser memory limit).
+  static const int maxFileBytes = 20 * 1024 * 1024; // 20 MB
 
   static bool _startsWith(Uint8List bytes, List<int> signature) {
     if (bytes.length < signature.length) return false;
@@ -56,6 +58,11 @@ class FileService {
       allowedExtensions: allowedExtensions,
     );
     if (file == null) return null; // user cancelled
+    // Check the size BEFORE loading the file into memory.
+    final length = await file.length();
+    if (length != null && length > maxFileBytes) {
+      throw const FormatException('File is too large. Maximum size is 20 MB.');
+    }
 
     final Uint8List bytes;
     try {

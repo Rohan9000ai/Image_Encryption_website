@@ -3,12 +3,12 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../main.dart' show AppColors;
 import '../models/enc_file.dart';
 import '../services/crypto_service.dart';
 import '../services/file_service.dart';
+import '../widgets/action_button.dart';
 import '../widgets/image_preview_card.dart';
-
-const Color _green = Color(0xFF10B981);
 
 class DecryptPage extends StatefulWidget {
   const DecryptPage({super.key});
@@ -18,6 +18,9 @@ class DecryptPage extends StatefulWidget {
 }
 
 class _DecryptPageState extends State<DecryptPage> {
+  // The .enc header and GCM tag add a little on top of the image size.
+  static const int _maxEncBytes = FileService.maxFileBytes + 1024;
+
   final CryptoService _crypto = CryptoService();
   final TextEditingController _passwordController = TextEditingController();
 
@@ -30,25 +33,11 @@ class _DecryptPageState extends State<DecryptPage> {
 
   bool _obscure = true;
   bool _busy = false;
-  String? _error;
 
   @override
   void dispose() {
     _passwordController.dispose();
     super.dispose();
-  }
-
-  void _showMessage(String text, {bool error = false}) {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(text),
-        backgroundColor: error ? Colors.red.shade700 : _green,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
   }
 
   void _clearRestored() {
@@ -64,15 +53,34 @@ class _DecryptPageState extends State<DecryptPage> {
         allowedExtensions: const ['enc'],
       );
       if (file == null) return; // user cancelled
+
+      // Check the size BEFORE loading the file into memory.
+      final length = await file.length();
+      if (length != null && length > _maxEncBytes) {
+        if (mounted) {
+          showAppSnackBar(context, 'File is too large. Maximum size is 20 MB.',
+              error: true);
+        }
+        return;
+      }
+
       final bytes = await file.readAsBytes();
+      if (bytes.length > _maxEncBytes) {
+        if (mounted) {
+          showAppSnackBar(context, 'File is too large. Maximum size is 20 MB.',
+              error: true);
+        }
+        return;
+      }
       setState(() {
         _encBytes = bytes;
         _encName = file.name;
-        _error = null;
         _clearRestored();
       });
     } catch (_) {
-      _showMessage('Could not read the selected file.', error: true);
+      if (mounted) {
+        showAppSnackBar(context, 'Could not read the selected file.', error: true);
+      }
     }
   }
 
@@ -88,12 +96,11 @@ class _DecryptPageState extends State<DecryptPage> {
 
     final password = _passwordController.text;
     if (password.isEmpty) {
-      setState(() => _error = 'Please enter the password.');
+      showAppSnackBar(context, 'Please enter the password.', error: true);
       return;
     }
 
     setState(() {
-      _error = null;
       _busy = true;
       _clearRestored();
     });
@@ -112,21 +119,28 @@ class _DecryptPageState extends State<DecryptPage> {
 
       final name = _safeFileName(enc.originalFileName);
       if (!mounted) return;
+      // Clean up temporary state; keep only the restored image.
       setState(() {
         _restoredBytes = plain;
         _restoredName = name;
         _restoredMime = FileService.detectMimeType(plain) ?? 'unknown';
+        _encBytes = null;
+        _encName = null;
+        _passwordController.clear();
       });
-      _passwordController.clear();
 
       await FileService.downloadBytes(plain, name);
-      _showMessage('Image decrypted. Your file has been downloaded.');
+      if (mounted) {
+        showAppSnackBar(context, 'Image decrypted. Your file has been downloaded.');
+      }
     } on FormatException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) showAppSnackBar(context, e.message, error: true);
     } on DecryptionException {
-      if (mounted) setState(() => _error = DecryptionException.message);
+      if (mounted) showAppSnackBar(context, DecryptionException.message, error: true);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Decryption failed. Please try again.');
+      if (mounted) {
+        showAppSnackBar(context, 'Decryption failed. Please try again.', error: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -151,6 +165,13 @@ class _DecryptPageState extends State<DecryptPage> {
     );
   }
 
+  OutlineInputBorder _border(Color color, {double width = 1}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
   Widget _buildCard() {
     final restored = _restoredBytes;
     return Container(
@@ -159,6 +180,13 @@ class _DecryptPageState extends State<DecryptPage> {
         color: Colors.white.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: Colors.white24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 30,
+            offset: const Offset(0, 12),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,7 +197,7 @@ class _DecryptPageState extends State<DecryptPage> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: _green,
+                  color: AppColors.accent,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: const Icon(Icons.lock_open_outlined, color: Colors.white),
@@ -185,7 +213,7 @@ class _DecryptPageState extends State<DecryptPage> {
                     ),
                     Text(
                       'Restore your image from an encrypted .enc file',
-                      style: TextStyle(color: Colors.white70),
+                      style: TextStyle(fontSize: 14, color: Colors.white70),
                     ),
                   ],
                 ),
@@ -197,7 +225,7 @@ class _DecryptPageState extends State<DecryptPage> {
           const SizedBox(height: 24),
           const Text(
             'Decryption Password',
-            style: TextStyle(fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           TextField(
@@ -206,26 +234,14 @@ class _DecryptPageState extends State<DecryptPage> {
             enabled: !_busy,
             enableSuggestions: false,
             autocorrect: false,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
             onSubmitted: (_) => _decrypt(),
             decoration: InputDecoration(
               hintText: 'Enter the password used to encrypt this file',
               filled: true,
               fillColor: Colors.white10,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white24),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white24),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: _green, width: 2),
-              ),
+              border: _border(Colors.white24),
+              enabledBorder: _border(Colors.white24),
+              focusedBorder: _border(AppColors.accent, width: 2),
               suffixIcon: IconButton(
                 tooltip: _obscure ? 'Show password' : 'Hide password',
                 icon: Icon(
@@ -235,61 +251,19 @@ class _DecryptPageState extends State<DecryptPage> {
               ),
             ),
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.red.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.redAccent),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.error_outline, color: Colors.redAccent),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(_error!)),
-                ],
-              ),
-            ),
-          ],
           const SizedBox(height: 24),
-          SizedBox(
-            height: 52,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: _green,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: _green.withValues(alpha: 0.35),
-                disabledForegroundColor: Colors.white60,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              onPressed: (_encBytes == null || _busy) ? null : _decrypt,
-              icon: _busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.lock_open_outlined),
-              label: Text(_busy ? 'Decrypting...' : 'Decrypt Image'),
-            ),
+          ActionButton(
+            label: 'Decrypt Image',
+            busyLabel: 'Decrypting...',
+            icon: Icons.lock_open_outlined,
+            busy: _busy,
+            onPressed: _encBytes == null ? null : _decrypt,
           ),
           if (restored != null) ...[
             const SizedBox(height: 24),
             const Text(
               'Restored image',
-              style: TextStyle(fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             ImagePreviewCard(
@@ -299,22 +273,13 @@ class _DecryptPageState extends State<DecryptPage> {
               onClear: () => setState(_clearRestored),
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              height: 48,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: _green),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: () => FileService.downloadBytes(
-                  restored,
-                  _restoredName ?? 'decrypted_image',
-                ),
-                icon: const Icon(Icons.download),
-                label: const Text('Download again'),
+            ActionButton(
+              label: 'Download again',
+              icon: Icons.download,
+              outlined: true,
+              onPressed: () => FileService.downloadBytes(
+                restored,
+                _restoredName ?? 'decrypted_image',
               ),
             ),
           ],
@@ -338,12 +303,13 @@ class _DecryptPageState extends State<DecryptPage> {
         child: const Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.enhanced_encryption_outlined, size: 40, color: _green),
+            Icon(Icons.enhanced_encryption_outlined, size: 40, color: AppColors.accent),
             SizedBox(height: 12),
             Text('Click to select an encrypted file',
-                style: TextStyle(fontWeight: FontWeight.w600)),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             SizedBox(height: 4),
-            Text('.enc files only', style: TextStyle(color: Colors.white60)),
+            Text('.enc files only',
+                style: TextStyle(fontSize: 13, color: Colors.white60)),
           ],
         ),
       ),
@@ -360,7 +326,7 @@ class _DecryptPageState extends State<DecryptPage> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.insert_drive_file_outlined, size: 40, color: _green),
+          const Icon(Icons.insert_drive_file_outlined, size: 40, color: AppColors.accent),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -370,10 +336,7 @@ class _DecryptPageState extends State<DecryptPage> {
                   _encName ?? 'encrypted file',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -391,8 +354,6 @@ class _DecryptPageState extends State<DecryptPage> {
                 : () => setState(() {
                       _encBytes = null;
                       _encName = null;
-                      _error = null;
-                      _clearRestored();
                     }),
           ),
         ],

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../main.dart' show AppColors;
 import 'decrypt_page.dart';
 import 'encrypt_page.dart';
 
@@ -12,6 +13,24 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _selected = 0;
+
+  // Changing a page's key throws away its State, which clears the selected
+  // file, the typed password and any restored image.
+  int _encryptGeneration = 0;
+  int _decryptGeneration = 0;
+
+  void _onToggle(int next) {
+    if (next == _selected) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() {
+      if (_selected == 0) {
+        _encryptGeneration++;
+      } else {
+        _decryptGeneration++;
+      }
+      _selected = next;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,12 +54,11 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
               selected: {_selected},
-              onSelectionChanged: (value) =>
-                  setState(() => _selected = value.first),
+              onSelectionChanged: (value) => _onToggle(value.first),
               style: SegmentedButton.styleFrom(
                 backgroundColor: Colors.white10,
                 foregroundColor: Colors.white70,
-                selectedBackgroundColor: const Color(0xFF10B981),
+                selectedBackgroundColor: AppColors.accent,
                 selectedForegroundColor: Colors.white,
                 side: const BorderSide(color: Colors.white24),
                 padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -50,7 +68,10 @@ class _HomePageState extends State<HomePage> {
             Expanded(
               child: IndexedStack(
                 index: _selected,
-                children: const [EncryptPage(), DecryptPage()],
+                children: [
+                  EncryptPage(key: ValueKey('encrypt-$_encryptGeneration')),
+                  DecryptPage(key: ValueKey('decrypt-$_decryptGeneration')),
+                ],
               ),
             ),
           ],

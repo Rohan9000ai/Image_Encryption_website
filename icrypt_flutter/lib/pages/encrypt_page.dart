@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../main.dart' show AppColors;
 import '../models/enc_file.dart';
 import '../services/crypto_service.dart';
 import '../services/file_service.dart';
+import '../widgets/action_button.dart';
 import '../widgets/image_preview_card.dart';
-
-const Color _green = Color(0xFF10B981);
 
 class EncryptPage extends StatefulWidget {
   const EncryptPage({super.key});
@@ -15,28 +15,6 @@ class EncryptPage extends StatefulWidget {
 }
 
 class _EncryptPageState extends State<EncryptPage> {
-    static const int _minPasswordLength = 8;
-  static const int _minDigits = 4;
-
-  /// Returns a message listing the unmet rules, or null if the password is valid.
-  static String? _validatePassword(String password) {
-    final missing = <String>[];
-    if (password.length < _minPasswordLength) {
-      missing.add('at least $_minPasswordLength characters');
-    }
-    if (!RegExp(r'[A-Z]').hasMatch(password)) {
-      missing.add('1 capital letter');
-    }
-    if (RegExp(r'[0-9]').allMatches(password).length < _minDigits) {
-      missing.add('at least $_minDigits digits');
-    }
-    if (!RegExp(r'[^A-Za-z0-9\s]').hasMatch(password)) {
-      missing.add('1 symbol (e.g. ! @ # %)');
-    }
-    if (missing.isEmpty) return null;
-    return 'Password needs: ${missing.join(', ')}.';
-  }
-
   final CryptoService _crypto = CryptoService();
   final TextEditingController _passwordController = TextEditingController();
 
@@ -51,18 +29,13 @@ class _EncryptPageState extends State<EncryptPage> {
     super.dispose();
   }
 
-  void _showMessage(String text, {bool error = false}) {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(text),
-        backgroundColor: error ? Colors.red.shade700 : _green,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  /// Each rule with whether [p] satisfies it.
+  static List<(String, bool)> _rules(String p) => [
+        ('At least 8 characters', p.length >= 8),
+        ('1 capital letter', RegExp(r'[A-Z]').hasMatch(p)),
+        ('At least 4 digits', RegExp(r'[0-9]').allMatches(p).length >= 4),
+        ('1 symbol (e.g. ! @ # %)', RegExp(r'[^A-Za-z0-9\s]').hasMatch(p)),
+      ];
 
   Future<void> _pickImage() async {
     try {
@@ -70,9 +43,11 @@ class _EncryptPageState extends State<EncryptPage> {
       if (picked == null) return; // user cancelled
       setState(() => _image = picked);
     } on FormatException catch (e) {
-      _showMessage(e.message, error: true);
+      if (mounted) showAppSnackBar(context, e.message, error: true);
     } catch (_) {
-      _showMessage('Could not open the file picker.', error: true);
+      if (mounted) {
+        showAppSnackBar(context, 'Could not open the file picker.', error: true);
+      }
     }
   }
 
@@ -81,16 +56,15 @@ class _EncryptPageState extends State<EncryptPage> {
     if (image == null) return;
 
     final password = _passwordController.text;
-    final problem = _validatePassword(password);
-    if (problem != null) {
-      setState(() => _passwordError = problem);
+    if (!_rules(password).every((rule) => rule.$2)) {
+      setState(() => _passwordError = 'Password does not meet all requirements.');
       return;
     }
     setState(() {
       _passwordError = null;
       _busy = true;
     });
-    // Let the loading spinner paint before the heavy key derivation starts.
+    // Let the spinner paint before the heavy key derivation starts.
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     try {
@@ -112,10 +86,16 @@ class _EncryptPageState extends State<EncryptPage> {
       await FileService.downloadBytes(encBytes, '${image.name}.enc');
 
       if (!mounted) return;
-      _passwordController.clear();
-      _showMessage('Image encrypted. Your .enc file has been downloaded.');
+      // Clean up temporary state after success.
+      setState(() {
+        _image = null;
+        _passwordController.clear();
+      });
+      showAppSnackBar(context, 'Image encrypted. Your .enc file has been downloaded.');
     } catch (_) {
-      _showMessage('Encryption failed. Please try again.', error: true);
+      if (mounted) {
+        showAppSnackBar(context, 'Encryption failed. Please try again.', error: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -143,12 +123,20 @@ class _EncryptPageState extends State<EncryptPage> {
 
   Widget _buildCard() {
     final image = _image;
+    final rules = _rules(_passwordController.text);
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.08),
+        color: Colors.white.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: Colors.white24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.3),
+            blurRadius: 30,
+            offset: const Offset(0, 12),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,7 +147,7 @@ class _EncryptPageState extends State<EncryptPage> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: _green,
+                  color: AppColors.accent,
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: const Icon(Icons.lock_outline, color: Colors.white),
@@ -175,7 +163,7 @@ class _EncryptPageState extends State<EncryptPage> {
                     ),
                     Text(
                       'Secure your images with AES-256 encryption',
-                      style: TextStyle(color: Colors.white70),
+                      style: TextStyle(fontSize: 14, color: Colors.white70),
                     ),
                   ],
                 ),
@@ -195,7 +183,7 @@ class _EncryptPageState extends State<EncryptPage> {
           const SizedBox(height: 24),
           const Text(
             'Encryption Password',
-            style: TextStyle(fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           TextField(
@@ -204,27 +192,16 @@ class _EncryptPageState extends State<EncryptPage> {
             enabled: !_busy,
             enableSuggestions: false,
             autocorrect: false,
-            onChanged: (_) {
-              if (_passwordError != null) setState(() => _passwordError = null);
-            },
+            onChanged: (_) => setState(() => _passwordError = null),
             onSubmitted: (_) => _encrypt(),
             decoration: InputDecoration(
-              hintText: 'Min 8 chars, 1 capital, 4 digits, 1 symbol',
+              hintText: 'Enter a strong password',
               errorText: _passwordError,
               filled: true,
               fillColor: Colors.white10,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white24),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Colors.white24),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: _green, width: 2),
-              ),
+              border: _border(Colors.white24),
+              enabledBorder: _border(Colors.white24),
+              focusedBorder: _border(AppColors.accent, width: 2),
               suffixIcon: IconButton(
                 tooltip: _obscure ? 'Show password' : 'Hide password',
                 icon: Icon(
@@ -234,44 +211,49 @@ class _EncryptPageState extends State<EncryptPage> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Use at least 8 characters, including 1 capital letter, 4 digits and 1 symbol',
-            style: TextStyle(fontSize: 12, color: Colors.white60),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              for (final rule in rules)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      rule.$2 ? Icons.check_circle : Icons.radio_button_unchecked,
+                      size: 16,
+                      color: rule.$2 ? AppColors.accent : Colors.white38,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      rule.$1,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: rule.$2 ? AppColors.accent : Colors.white60,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
           const SizedBox(height: 24),
-          SizedBox(
-            height: 52,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: _green,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: _green.withOpacity(0.35),
-                disabledForegroundColor: Colors.white60,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              onPressed: (image == null || _busy) ? null : _encrypt,
-              icon: _busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.lock_outline),
-              label: Text(_busy ? 'Encrypting...' : 'Encrypt Image'),
-            ),
+          ActionButton(
+            label: 'Encrypt Image',
+            busyLabel: 'Encrypting...',
+            icon: Icons.lock_outline,
+            busy: _busy,
+            onPressed: image == null ? null : _encrypt,
           ),
         ],
       ),
+    );
+  }
+
+  OutlineInputBorder _border(Color color, {double width = 1}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: color, width: width),
     );
   }
 
@@ -290,12 +272,13 @@ class _EncryptPageState extends State<EncryptPage> {
         child: const Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add_photo_alternate_outlined, size: 40, color: _green),
+            Icon(Icons.add_photo_alternate_outlined, size: 40, color: AppColors.accent),
             SizedBox(height: 12),
             Text('Click to select an image',
-                style: TextStyle(fontWeight: FontWeight.w600)),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             SizedBox(height: 4),
-            Text('PNG or JPEG', style: TextStyle(color: Colors.white60)),
+            Text('PNG or JPEG, up to 20 MB',
+                style: TextStyle(fontSize: 13, color: Colors.white60)),
           ],
         ),
       ),
@@ -307,7 +290,7 @@ class _EncryptPageState extends State<EncryptPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
+        color: Colors.white.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white12),
       ),
@@ -316,7 +299,7 @@ class _EncryptPageState extends State<EncryptPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.shield_outlined, size: 18, color: _green),
+              Icon(Icons.shield_outlined, size: 18, color: AppColors.accent),
               SizedBox(width: 8),
               Text('Your privacy is our priority',
                   style: TextStyle(fontWeight: FontWeight.w600)),
@@ -327,7 +310,7 @@ class _EncryptPageState extends State<EncryptPage> {
             'All encryption and decryption happens locally in your browser. '
             'Your files and passwords never leave your device.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white70),
+            style: TextStyle(fontSize: 13, color: Colors.white70),
           ),
         ],
       ),
