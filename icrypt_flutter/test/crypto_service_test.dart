@@ -138,4 +138,71 @@ void main() {
     final truncated = Uint8List.sublistView(valid, 0, valid.length - 5);
     expect(() => EncFile.fromBytes(truncated), throwsFormatException);
   });
+    test('empty plaintext round trip', () async {
+    final salt = crypto.generateSalt();
+    final nonce = crypto.generateNonce();
+    final key = await crypto.deriveKey(password, salt);
+    final encrypted = await crypto.encrypt(Uint8List(0), key, nonce);
+    expect(encrypted.length, 16); // only the authentication tag
+    expect(await crypto.decrypt(encrypted, key, nonce), isEmpty);
+  });
+
+  test('1 MB random data round trip', () async {
+    final big = crypto.generateSalt(); // 16 random bytes, repeated below
+    final data = Uint8List.fromList(
+      List<int>.generate(1024 * 1024, (i) => big[i % 16] ^ (i & 0xFF)),
+    );
+    final salt = crypto.generateSalt();
+    final nonce = crypto.generateNonce();
+    final key = await crypto.deriveKey(password, salt);
+    final encrypted = await crypto.encrypt(data, key, nonce);
+    expect(await crypto.decrypt(encrypted, key, nonce), data);
+  });
+
+  test('wrong nonce throws DecryptionException', () async {
+    final salt = crypto.generateSalt();
+    final nonce = crypto.generateNonce();
+    final key = await crypto.deriveKey(password, salt);
+    final encrypted = await crypto.encrypt(plaintext, key, nonce);
+    await expectLater(
+      crypto.decrypt(encrypted, key, crypto.generateNonce()),
+      throwsA(isA<DecryptionException>()),
+    );
+  });
+
+  test('ciphertext shorter than the tag throws DecryptionException', () async {
+    final salt = crypto.generateSalt();
+    final key = await crypto.deriveKey(password, salt);
+    await expectLater(
+      crypto.decrypt(Uint8List(5), key, crypto.generateNonce()),
+      throwsA(isA<DecryptionException>()),
+    );
+  });
+
+  test('same password and salt give the same key, different salt differs', () async {
+    final salt = crypto.generateSalt();
+    final k1 = await (await crypto.deriveKey(password, salt)).extractBytes();
+    final k2 = await (await crypto.deriveKey(password, salt)).extractBytes();
+    final k3 = await (await crypto.deriveKey(password, crypto.generateSalt()))
+        .extractBytes();
+    expect(k1, k2);
+    expect(k1, isNot(equals(k3)));
+    expect(k1.length, 32); // 256 bits
+  });
+
+  test('EncFile rejects an oversized file name length', () {
+    final valid = EncFile(
+      salt: Uint8List(16),
+      nonce: Uint8List(12),
+      originalFileName: 'a.png',
+      ciphertext: Uint8List(20),
+    ).toBytes();
+    final bad = Uint8List.fromList(valid);
+    // The name length field is a 4-byte number at offset 33 (4+1+16+12).
+    bad[33] = 0x00;
+    bad[34] = 0x01; // 65536 bytes, over the 1024 limit
+    bad[35] = 0x00;
+    bad[36] = 0x00;
+    expect(() => EncFile.fromBytes(bad), throwsFormatException);
+  });
 }
