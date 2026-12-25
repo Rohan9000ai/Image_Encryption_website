@@ -1,11 +1,11 @@
 {
-    "name": "icrypt_flutter",
-    "short_name": "icrypt_flutter",
+    "name": "iCrypt",
+    "short_name": "iCrypt",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#2A1A4A",
+    "theme_color": "#581C87",
+    "description": "Browser-based image encryption with AES-256-GCM.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
