@@ -52,6 +52,7 @@ class _EncryptPageState extends State<EncryptPage> {
   }
 
   Future<void> _encrypt() async {
+    if (_busy) return;
     final image = _image;
     if (image == null) return;
 

@@ -91,6 +91,7 @@ class _DecryptPageState extends State<DecryptPage> {
   }
 
   Future<void> _decrypt() async {
+    if (_busy) return;
     final data = _encBytes;
     if (data == null) return;
 
@@ -118,6 +119,11 @@ class _DecryptPageState extends State<DecryptPage> {
       ); // DecryptionException on wrong password / tampering
 
       final name = _safeFileName(enc.originalFileName);
+      if (!FileService.validateImage(plain, name)) {
+        throw const FormatException(
+          'The decrypted file is not a valid PNG or JPEG image, so it was not saved.',
+        );
+      }
       if (!mounted) return;
       // Clean up temporary state; keep only the restored image.
       setState(() {

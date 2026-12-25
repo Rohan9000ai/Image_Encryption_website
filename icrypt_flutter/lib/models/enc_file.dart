@@ -92,6 +92,9 @@ class EncFile {
     need(4);
     final nameLength = view.getUint32(offset);
     offset += 4;
+    if (nameLength > 1024) {
+      throw const FormatException('Invalid or corrupted .enc file.');
+    }
 
     need(nameLength);
     final String name;

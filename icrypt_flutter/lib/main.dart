@@ -1,8 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'pages/home_page.dart';
+import 'dart:async';
+import 'package:flutter/widgets.dart';
 
-void main() => runApp(const IcryptApp());
+void main() {
+  runZonedGuarded(() {
+    WidgetsFlutterBinding.ensureInitialized();
+    runApp(const IcryptApp());
+  }, (error, stack) {
+    // Log only the error type, never passwords or file contents.
+    debugPrint('Unhandled error: ${error.runtimeType}');
+  });
+}
 
 class AppColors {
   static const gradientStart = Color(0xFF2A1A4A);
